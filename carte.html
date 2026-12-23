@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle · carte des nids de poule</title><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"><script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#eef1f4;color:#101a24}header{background:#101a24;color:#fff;padding:14px 16px;font-weight:800}
+.c{background:#fff;border-radius:14px;padding:14px;margin:12px}.a{border-left:6px solid #d62839}iframe,#map{width:100%;height:60vh;border:0}small{color:#5b6874}</style></head><body><header>Sentinelle · carte des nids de poule</header>
+<div class="c"><span id="n">Chargement…</span><br><input type="file" id="f" accept=".geojson,.json"></div><div id="map"></div>
+<script>
+const map=L.map('map').setView([46.6,2.4],6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+let layer;
+function show(d){if(layer)layer.remove();layer=L.geoJSON(d,{pointToLayer:(f,p)=>L.circleMarker(p,{color:'#d62839',radius:8}).bindPopup('Nid de poule')}).addTo(map);
+  const n=layer.getLayers().length;document.getElementById('n').textContent=n+' nid(s) de poule signalé(s)';if(n)map.fitBounds(layer.getBounds(),{maxZoom:17})}
+fetch('nids.geojson').then(r=>{if(!r.ok)throw 0;return r.json()}).then(show).catch(()=>document.getElementById('n').textContent='Pas encore de fichier nids.geojson. Tu peux en ouvrir un :');
+document.getElementById('f').onchange=async e=>{try{show(JSON.parse(await e.target.files[0].text()))}catch(x){document.getElementById('n').textContent='Fichier illisible'}};
+</script></body></html>

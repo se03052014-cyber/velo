@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle · suivi</title><link rel="icon" href="icon-192.png">
+<style>body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#eef1f4;color:#101a24}header{background:#101a24;color:#fff;padding:14px 16px;font-weight:800}
+.c{background:#fff;border-radius:14px;padding:14px;margin:12px}.a{border-left:6px solid #d62839}iframe,#map{width:100%;height:60vh;border:0}small{color:#5b6874}</style></head><body><header>Sentinelle · suivi</header>
+<div class="c" id="st">Connexion…</div><div class="c" id="pos" hidden></div><div id="list"></div>
+<p class="c"><small>Position reçue toutes les 10 min pendant un trajet, toutes les minutes après une chute. Cette page ne remplace pas les notifications de l'appli ntfy : garde-les activées. En cas de doute, appelle, puis le 112.</small></p>
+<script>
+const $=i=>document.getElementById(i),c=new URLSearchParams(location.search).get('c')||'';let last=0;
+function add(m){
+  const d=document.createElement('div');d.className='c'+(/Chute|Antivol/.test(m.title)?' a':'');
+  const b=document.createElement('b'),p=document.createElement('div'),s=document.createElement('small');
+  b.textContent=m.title||'Message';p.textContent=m.message||'';s.textContent=new Date(m.time*1000).toLocaleString('fr-FR');d.append(b,p,s);$('list').prepend(d);
+  const g=/q=(-?[\d.]+),(-?[\d.]+)/.exec(m.message||'');
+  if(g&&m.time>=last){last=m.time;const la=+g[1],lo=+g[2],f=document.createElement('iframe');
+    f.src='https://www.openstreetmap.org/export/embed.html?bbox='+[lo-.005,la-.003,lo+.005,la+.003]+'&marker='+la+','+lo;$('pos').replaceChildren(f);$('pos').hidden=false}
+}
+if(!/^[-\w]{1,64}$/.test(c))$('st').textContent='Lien incomplet : redemande le lien de suivi.';
+else{const e=new EventSource('https://ntfy.sh/'+c+'/sse?since=12h'),seen=new Set();
+  e.onopen=()=>$('st').textContent='Suivi en direct';e.onerror=()=>$('st').textContent='Connexion perdue, nouvel essai…';
+  e.onmessage=x=>{const m=JSON.parse(x.data);if(m.event=='message'&&!seen.has(m.id)){seen.add(m.id);add(m)}}}
+</script></body></html>

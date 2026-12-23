@@ -1,0 +1,131 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinelle · analyse des essais</title><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#eef1f4;--sf:#fff;--ink:#101a24;--mu:#5b6874;--ln:#dde3e8;--or:#ff6a13;--ok:#12a05c;--ko:#d62839}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+header{background:#101a24;color:#fff;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}header b{font-size:20px}header b span{color:var(--or)}header .sp{flex:1}
+button,label.b{font:inherit;font-weight:600;background:var(--or);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer}button.gh,label.gh{background:#fff;color:var(--ink);border:1.5px solid var(--ln)}
+nav{display:flex;background:#fff;border-bottom:1px solid var(--ln)}nav button{flex:1;background:none;color:var(--mu);border-radius:0;padding:12px}nav button.on{color:var(--or);box-shadow:inset 0 -3px 0 var(--or)}
+section{display:none;max-width:980px;margin:0 auto;padding:12px}section.on{display:block}
+.card{background:var(--sf);border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 1px 0 var(--ln)}h2{font-size:13px;text-transform:uppercase;letter-spacing:.7px;color:var(--mu);margin:0 0 10px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.k div{border:1px solid var(--ln);border-radius:10px;padding:10px}.k b{font-size:28px;display:block}.k small{color:var(--mu)}
+table{border-collapse:collapse;width:100%;text-align:center;font-size:14px}th,td{padding:6px;border-top:1px solid var(--ln)}th{color:var(--mu);font-weight:600}
+.bar{height:10px;background:var(--bg);border-radius:5px}.bar i{display:block;height:100%;background:var(--or);border-radius:5px}
+input[type=range]{width:100%;accent-color:var(--or)}canvas{width:100%;height:170px}pre{background:#101a24;color:#e8edf2;padding:12px;border-radius:10px;overflow:auto;font-size:12px}.m{color:var(--mu);font-size:14px}.g{color:var(--ok);font-weight:700}.r{color:var(--ko);font-weight:700}
+@media print{header button,header label,nav,.noprint{display:none}section{display:block!important}body{background:#fff}}
+</style></head><body>
+<header><b>Senti<span>nelle</span></b><span>analyse des essais</span><span class="sp"></span><label class="b gh">Importer un fichier<input type="file" id="fi" accept=".json" hidden></label><button id="pr">Imprimer / PDF</button></header>
+<nav><button class="on" data-t="0">Résultats</button><button data-t="1">Banc d'essai</button><button data-t="2">IA embarquée</button></nav>
+
+<section id="s0" class="on">
+ <div class="card"><h2>En un coup d'œil</h2><div class="k" id="kp"></div></div>
+ <div class="card"><h2>Ce que le boîtier a reconnu</h2><div id="cm"></div><p class="m">Lignes : ce que tu as fait. Colonnes : ce que le boîtier a reconnu.</p></div>
+ <div class="card"><h2>Réussite par type de choc</h2><div id="rc"></div></div>
+ <div class="card"><h2>Progression de la précision</h2><canvas id="ev" width="900" height="170"></canvas><p class="m">Précision sur des groupes de 10 essais successifs.</p></div>
+ <div class="card"><h2>Sur la route</h2><div class="k" id="rd"></div></div>
+</section>
+
+<section id="s1">
+ <div class="card"><h2>Banc d'essai : rejouer tes essais avec d'autres réglages</h2>
+  <p class="m">On refait la décision du boîtier sur tes essais déjà enregistrés, sans refaire de chutes. Il faut des essais faits avec le code ESP32 récent (mesures complètes).</p>
+  <div id="bi" class="m"></div>
+  <label>Seuil de chute : <b id="v1"></b> g</label><input type="range" id="p1" min="1.5" max="10" step="0.25" value="3">
+  <label>Score de confiance minimal : <b id="v2"></b></label><input type="range" id="p2" min="20" max="95" step="5" value="50">
+  <label>Durée maximale d'un nid de poule : <b id="v3"></b> ms</label><input type="range" id="p3" min="30" max="200" step="10" value="80">
+  <label>Part verticale minimale : <b id="v4"></b></label><input type="range" id="p4" min="0.4" max="0.95" step="0.05" value="0.7">
+  <div id="br" style="margin-top:12px"></div>
+  <button id="opt" style="margin-top:10px">Optimiser automatiquement</button> <span id="ob" class="m"></span>
+ </div>
+</section>
+
+<section id="s2">
+ <div class="card"><h2>Entraîner l'IA embarquée</h2>
+  <p class="m">Un arbre de décision apprend à reconnaître chute, nid de poule et bosse à partir de tes essais. On le teste en « laissant un essai de côté » à chaque fois, pour savoir s'il fonctionnerait sur des chocs qu'il n'a jamais vus.</p>
+  <label>Profondeur maximale : <b id="vd"></b></label><input type="range" id="pd" min="2" max="5" step="1" value="3">
+  <button id="tr" style="margin-top:10px">Entraîner</button>
+  <div id="ia" style="margin-top:12px"></div>
+ </div>
+</section>
+
+<script>
+const TY=['Chute','Nid de poule','Bosse','Latéral','Choc fort','Vélo déplacé'],FN=['pic (g)','durée (ms)','part verticale','inclinaison (°)','bruit (g)','chute libre','rotation (°/s)','vitesse avant','vitesse après'];
+const $=id=>document.getElementById(id),ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+let D={tests:ld('tests',[]),log:ld('ev',[]),rides:ld('rides',[])};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('s'+b.dataset.t).classList.add('on')});
+$('pr').onclick=()=>print();
+$('fi').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());D={tests:d.tests||[],log:d.log||[],rides:d.rides||[]};all()}catch(x){alert('Fichier invalide')}};
+const cls=d=>d<0?4:d<=2?d:3;
+const T=()=>D.tests.filter(t=>t.e>=0&&t.e<=2).slice().reverse();     // du plus ancien au plus récent
+const pct=(a,b)=>b?Math.round(a/b*100):0;
+
+function results(){
+  const t=T(),n=t.length,ok=t.filter(x=>x.d==x.e).length,ch=t.filter(x=>x.e==0),fa=t.filter(x=>x.e!=0);
+  const rec=ch.length?pct(ch.filter(x=>x.d==0).length,ch.length):null,fal=fa.length?pct(fa.filter(x=>x.d==0).length,fa.length):null;
+  const km=D.rides.reduce((a,r)=>a+r.d,0)/1000;
+  $('kp').innerHTML=[[n,'essais'],[n?pct(ok,n)+' %':'-','réussite globale'],[rec==null?'-':rec+' %','chutes détectées'],[fal==null?'-':fal+' %','fausses alarmes (nid ou bosse pris pour une chute)']].map(a=>'<div><b>'+a[0]+'</b><small>'+a[1]+'</small></div>').join('');
+  const C=['Chute','Nid','Bosse','Autre','Rien'];
+  $('cm').innerHTML='<table><tr><th></th>'+C.map(c=>'<th>'+c+'</th>').join('')+'</tr>'+[0,1,2].map(e=>{const r=t.filter(x=>x.e==e);return '<tr><th>'+TY[e]+' ('+r.length+')</th>'+[0,1,2,3,4].map(c=>{const k=r.filter(x=>cls(x.d)==c).length;return '<td class="'+(c==e&&k?'g':c!=e&&k?'r':'')+'">'+k+'</td>'}).join('')+'</tr>'}).join('')+'</table>';
+  $('rc').innerHTML=[0,1,2].map(e=>{const r=t.filter(x=>x.e==e),k=r.filter(x=>x.d==e).length;return '<div style="margin:8px 0"><b>'+TY[e]+'</b> : '+pct(k,r.length)+' % ('+k+'/'+r.length+')<div class="bar"><i style="width:'+pct(k,r.length)+'%"></i></div></div>'}).join('')||'<span class="m">Aucun essai.</span>';
+  const c=$('ev'),x=c.getContext('2d');x.clearRect(0,0,900,170);x.strokeStyle='#dde3e8';[0,.5,1].forEach(v=>{x.beginPath();x.moveTo(0,160-v*150);x.lineTo(900,160-v*150);x.stroke()});
+  const pts=[];for(let i=0;i<n;i+=10){const g=t.slice(i,i+10);pts.push(g.filter(z=>z.d==z.e).length/g.length)}
+  x.strokeStyle='#ff6a13';x.lineWidth=3;x.beginPath();pts.forEach((p,i)=>{const px=pts.length>1?i/(pts.length-1)*880+10:450,py=160-p*150;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+  $('rd').innerHTML=[[km.toFixed(1),'km roulés'],[D.rides.length,'trajets'],[D.log.filter(e=>e.type==1).length,'nids de poule détectés'],[D.log.filter(e=>e.type==0).length,'chutes enregistrées']].map(a=>'<div><b>'+a[0]+'</b><small>'+a[1]+'</small></div>').join('');
+}
+
+// ---- banc d'essai : le même calcul que le boîtier ----
+function rules(f,P){
+  const [pk,dur,vf,tilt,sd,ff,gy,spE,spN]=f;
+  let sc=Math.min(25,15*pk/P.seuil)+(tilt>70?35:tilt>40?28:tilt>25?12:0)+(sd<.05?15:0)+(ff?10:0)+(gy>500?25:gy>250?18:gy>120?8:0);
+  if(spN>=0&&spE>=10&&spN<2)sc+=20;if(spN>=0&&spE>=0&&spE<3)sc-=10;sc=Math.max(0,Math.min(100,sc));
+  if(pk>=P.seuil)return sc>=P.score?0:4;
+  return vf>P.vf?(dur<P.dur?1:2):3;
+}
+const S=()=>T().filter(t=>t.f);
+function evalP(P){const s=S();let ok=0,fa=0,nf=0;const m=[0,1,2].map(()=>[0,0,0,0,0]);s.forEach(t=>{const p=rules(t.f,P);m[t.e][p]++;if(p==t.e)ok++;if(t.e!=0){nf++;if(p==0)fa++}});return{n:s.length,ok,fa,nf,m}}
+const getP=()=>({seuil:+$('p1').value,score:+$('p2').value,dur:+$('p3').value,vf:+$('p4').value});
+function bench(){
+  const P=getP();$('v1').textContent=P.seuil;$('v2').textContent=P.score;$('v3').textContent=P.dur;$('v4').textContent=P.vf;
+  const s=S(),T0=T();$('bi').innerHTML=s.length?s.length+' essais avec mesures complètes (sur '+T0.length+'). Réussite avec les réglages du boîtier au moment des essais : <b>'+pct(s.filter(t=>t.d==t.e).length,s.length)+' %</b>.':'<span class="r">Aucun essai avec mesures complètes.</span> Refais des essais avec le code ESP32 récent.';
+  if(!s.length){$('br').innerHTML='';return}
+  const r=evalP(P);$('br').innerHTML='<h2>Avec ces réglages</h2><div class="k"><div><b>'+pct(r.ok,r.n)+' %</b><small>réussite</small></div><div><b>'+pct(r.fa,r.nf)+' %</b><small>fausses alarmes</small></div></div><table style="margin-top:10px"><tr><th></th><th>Chute</th><th>Nid</th><th>Bosse</th><th>Latéral</th><th>Choc fort</th></tr>'+[0,1,2].map(e=>'<tr><th>'+TY[e]+'</th>'+r.m[e].map((k,c)=>'<td class="'+(c==e&&k?'g':c!=e&&k?'r':'')+'">'+k+'</td>').join('')+'</tr>').join('')+'</table>';
+}
+['p1','p2','p3','p4'].forEach(i=>$(i).oninput=bench);
+$('opt').onclick=()=>{
+  if(!S().length)return;let best=null;
+  for(let a=2;a<=8;a+=.25)for(let b=30;b<=90;b+=5)for(let c=40;c<=140;c+=10){const P={seuil:a,score:b,dur:c,vf:+$('p4').value},r=evalP(P),q=r.ok-r.fa*1.5;if(!best||q>best.q)best={q,P,r}}
+  $('p1').value=best.P.seuil;$('p2').value=best.P.score;$('p3').value=best.P.dur;bench();
+  $('ob').textContent='Meilleur réglage : seuil '+best.P.seuil+' g, score '+best.P.score+', durée '+best.P.dur+' ms. Entre le seuil dans l\'appli (Réglages).';
+};
+
+// ---- IA : arbre de décision ----
+const cnt=y=>{const c={};y.forEach(v=>c[v]=(c[v]||0)+1);return c},gi=(c,n)=>{let s=1;for(const k in c)s-=(c[k]/n)**2;return s},maj=c=>+Object.keys(c).sort((a,b)=>c[b]-c[a])[0];
+function build(X,y,d,md){
+  const c=cnt(y);if(d>=md||Object.keys(c).length==1||X.length<4)return{leaf:1,c:maj(c),n:X.length};
+  let best=null;
+  for(let f=0;f<9;f++){const v=[...new Set(X.map(r=>r[f]))].sort((a,b)=>a-b);
+    for(let i=0;i<v.length-1;i++){const t=(v[i]+v[i+1])/2,L=[],R=[];X.forEach((r,j)=>(r[f]<=t?L:R).push(j));if(L.length<2||R.length<2)continue;
+      const g=(L.length*gi(cnt(L.map(j=>y[j])),L.length)+R.length*gi(cnt(R.map(j=>y[j])),R.length))/X.length;if(!best||g<best.g)best={g,f,t,L,R}}}
+  if(!best)return{leaf:1,c:maj(c),n:X.length};
+  const sub=a=>[a.map(j=>X[j]),a.map(j=>y[j])];
+  return{f:best.f,t:best.t,l:build(...sub(best.L),d+1,md),r:build(...sub(best.R),d+1,md)};
+}
+const pred=(t,x)=>t.leaf?t.c:pred(x[t.f]<=t.t?t.l:t.r,x);
+const show=(t,p='')=>t.leaf?p+'→ '+TY[t.c]+' ('+t.n+')\n':p+'si '+FN[t.f]+' ≤ '+(+t.t.toFixed(2))+' :\n'+show(t.l,p+'   ')+p+'sinon :\n'+show(t.r,p+'   ');
+function flat(t,A){const i=A.length;A.push(0);A[i]=t.leaf?{f:-1,t:0,l:0,r:0,c:t.c}:{f:t.f,t:t.t,c:0};if(!t.leaf){A[i].l=flat(t.l,A);A[i].r=flat(t.r,A)}return i}
+$('pd').oninput=()=>$('vd').textContent=$('pd').value;$('vd').textContent=3;
+$('tr').onclick=()=>{
+  const s=S();const per=[0,1,2].map(e=>s.filter(t=>t.e==e).length);
+  if(s.length<15||per.some(k=>k<3)){$('ia').innerHTML='<span class="r">Pas assez d\'essais avec mesures complètes</span> : il en faut au moins 5 par type ('+per.join(' / ')+' pour chute / nid / bosse).';return}
+  const md=+$('pd').value,X=s.map(t=>t.f),y=s.map(t=>t.e);let ok=0,okR=0;const m=[0,1,2].map(()=>[0,0,0]);
+  s.forEach((t,i)=>{const tr=build(X.filter((_,j)=>j!=i),y.filter((_,j)=>j!=i),0,md),p=pred(tr,X[i]);if(p==y[i])ok++;if(p>=0&&p<=2)m[y[i]][p]++;if(rules(X[i],getP())==y[i])okR++});
+  const tree=build(X,y,0,md),A=[];flat(tree,A);
+  $('ia').innerHTML='<div class="k"><div><b>'+pct(ok,s.length)+' %</b><small>IA (essai laissé de côté)</small></div><div><b>'+pct(okR,s.length)+' %</b><small>règles du boîtier</small></div></div>'+
+   '<h2 style="margin-top:14px">Arbre appris</h2><pre>'+show(tree)+'</pre><h2>Matrice (lignes : fait, colonnes : reconnu)</h2><table><tr><th></th><th>Chute</th><th>Nid</th><th>Bosse</th></tr>'+m.map((r,e)=>'<tr><th>'+TY[e]+'</th>'+r.map((k,c)=>'<td class="'+(c==e&&k?'g':c!=e&&k?'r':'')+'">'+k+'</td>').join('')+'</tr>').join('')+'</table>'+
+   '<p class="m">Pour utiliser ce modèle : télécharge <b>modele.h</b>, remplace le fichier du même nom dans le dossier du programme, téléverse de nouveau sentinelle.ino, puis coche « IA embarquée » dans les réglages de l\'appli. Le boîtier garde une sécurité : une chute très probable selon les règles reste une chute.</p><button id="dl">Télécharger modele.h</button>';
+  $('dl').onclick=()=>{
+    const f=a=>a.join(', ');
+    const h='// modele.h : arbre de décision généré par analyse.html le '+new Date().toLocaleDateString('fr-FR')+'\n// Classes : 0 chute, 1 nid de poule, 2 bosse, 3 choc latéral, 4 choc fort\n// Entrées : '+FN.join(', ')+'\n#define MODEL_N '+A.length+'\nstatic const int8_t MODEL_F[] = {'+f(A.map(n=>n.f))+'};\nstatic const float MODEL_T[] = {'+f(A.map(n=>(+n.t.toFixed(3))+'f'))+'};\nstatic const int8_t MODEL_L[] = {'+f(A.map(n=>n.l))+'};\nstatic const int8_t MODEL_R[] = {'+f(A.map(n=>n.r))+'};\nstatic const int8_t MODEL_C[] = {'+f(A.map(n=>n.c))+'};\n';
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h],{type:'text/plain'}));a.download='modele.h';a.click();
+  };
+};
+function all(){results();bench()}all();
+</script></body></html>
