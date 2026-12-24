@@ -209,6 +209,8 @@ select{font:inherit;width:100%;padding:11px;border:1.5px solid var(--ln);border-
     <div class="sw"><span>Signe de vie pendant les trajets<br><small class="muted">« Tout va bien » toutes les 10 min, début et fin de trajet</small></span><input type="checkbox" id="hbsw"></div>
     <label>Code ntfy à donner à ton proche</label>
     <div class="row"><input type="text" id="topic"><button class="gh sm" id="bgen" style="flex:none">Nouveau</button></div>
+    <label>Code ntfy d'un 2e proche (prévenu après 3 min sans « J'ai vu »)</label>
+    <input type="text" id="topic2" placeholder="Facultatif">
     <label>Telegram (facultatif)</label>
     <input type="text" id="tgt" placeholder="Jeton du bot"><input type="text" id="tgc" placeholder="Identifiant du chat" style="margin-top:6px">
     <button class="gh" id="bmsg" style="width:100%;margin-top:14px">Envoyer un message test</button>
@@ -270,9 +272,12 @@ async function link(){
   const t=await svc.getCharacteristic(TXU);
   await t.startNotifications();t.addEventListener('characteristicvaluechanged',onData);
   setSt('on');send('AUTH:'+ld('tok',''));
-  navigator.wakeLock?.request('screen').catch(()=>{});
+  awake=true;keepAwake();
   gps();
 }
+let awake=false;
+const keepAwake=()=>{if(awake&&document.visibilityState==='visible')navigator.wakeLock?.request('screen').catch(()=>{})};
+document.addEventListener('visibilitychange',keepAwake);
 async function retry(){
   for(let i=0;i<20&&!manual;i++){setSt('wait');await sleep(2500);try{await link();toast('Reconnecté');return}catch(e){}}
   setSt('off');toast('Boîtier perdu');if(ride){navigator.vibrate?.([400,150,400,150,400]);say('Le boîtier est déconnecté.');autoSend('Le boîtier ne répond plus pendant le trajet.','⚠️ Sentinelle',4)}
@@ -410,10 +415,10 @@ $('bfake').onclick=()=>{live(7.2);onEvent([0,0,'7.2'])};
 let au={on:true,hb:true,topic:'',tt:'',tc:'',...ld('auto',{})},sent=false,trackT=null,lastFall=0;
 if(!au.topic){au.topic='sentinelle-'+Math.random().toString(36).slice(2,10);sv('auto',au)}
 const hasAuto=()=>au.on&&(au.topic||(au.tt&&au.tc));
-async function autoSend(txt,title,pr){
+async function autoSend(txt,title,pr,extra){
   if(demo)return false;   // en démo, aucun vrai message n'est envoyé
   const u=pos?'https://maps.google.com/?q='+pos.lat+','+pos.lon:'',full=txt+(u?' Position : '+u:'');let ok=false;
-  if(au.on&&au.topic)try{const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic:au.topic,title:title,message:full,priority:pr||5,tags:[pr?'bicyclist':'rotating_light'],click:u||undefined})});ok=ok||r.ok}catch(e){}
+  if(au.on&&au.topic)try{const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic:au.topic,title:title,message:full,priority:pr||5,tags:[pr?'bicyclist':'rotating_light'],click:u||undefined,...extra})});ok=ok||r.ok;if(extra&&r.ok)alertAt=(await r.json()).time||alertAt}catch(e){}
   if(au.on&&au.tt&&au.tc&&!pr)try{
     const b='https://api.telegram.org/bot'+au.tt+'/',c=encodeURIComponent(au.tc);
     const r=await fetch(b+'sendMessage?chat_id='+c+'&text='+encodeURIComponent(title+' : '+full));ok=ok||r.ok;
@@ -422,25 +427,53 @@ async function autoSend(txt,title,pr){
   return ok;
 }
 const sure=()=>hasAuto()&&!!(au.vu||(au.tt&&au.tc));
-let smsDue=false;
+let smsDue=false,gen=0,alertAt=0,resendT=null,ackT=null,escalated=false,resend=null;
+const ackButton=()=>({actions:[{action:'http',label:"J'ai vu",url:'https://ntfy.sh/'+au.topic+'-ack',method:'POST',body:'vu',clear:true}]});
+function stopFollow(){gen++;resend=null;clearInterval(resendT);clearInterval(ackT)}
+addEventListener('online',()=>resend&&resend());
+function waitAck(){
+  const g=gen,t0=Date.now();escalated=false;clearInterval(ackT);
+  ackT=setInterval(async()=>{
+    let seen=false;
+    try{const r=await fetch('https://ntfy.sh/'+au.topic+'-ack/json?poll=1&since='+alertAt);seen=(await r.text()).includes('"event":"message"')}catch(e){}
+    if(g!==gen)return;
+    if(seen){clearInterval(ackT);$('bs').textContent='Ton proche a vu l\'alerte';say('Ton proche a vu l\'alerte.');return}
+    if(!escalated&&au.topic2&&Date.now()-t0>180000){
+      try{const r=await fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic:au.topic2,title:'🚨 Chute à vélo',message:'Le 1er contact n\'a pas répondu. '+sos.m+(pos?' https://maps.google.com/?q='+pos.lat+','+pos.lon:''),priority:5,...ackButton()})});
+        if(r.ok){escalated=true;$('bs').textContent='Pas de réponse : 2e contact prévenu'}}catch(e){}
+    }
+    if(Date.now()-t0>900000)clearInterval(ackT);
+  },15000);
+}
 function needSms(){if(!sos.n)return;smsDue=true;$('bsend').hidden=false;$('bsend').textContent='Envoyer le SMS';sendSms()}
 async function doSend(){
   clearInterval(sosT);siren(false);
   if(demo){$('bs').textContent='Démo : aucun message envoyé';return}
   if(!hasAuto()){needSms();return}
-  const ok=await autoSend(sos.m+(sos.i?' '+sos.i:''),'🚨 Chute à vélo');
-  if(!ok){$('bs').textContent="Pas d'internet : SMS à envoyer à la main";needSms();return}
+  stopFollow();const g=gen;let busy=false;
+  const attempt=async()=>{
+    if(busy||g!==gen)return false;busy=true;
+    alertAt=Math.floor(Date.now()/1000)-30;
+    const ok=await autoSend(sos.m+(sos.i?' '+sos.i:''),'🚨 Chute à vélo',0,au.topic?ackButton():undefined);busy=false;
+    if(g!==gen){if(ok)autoSend('Fausse alerte, tout va bien.','✅ Sentinelle');return false}
+    if(ok)delivered();return ok;
+  };
+  if(!await attempt()&&g===gen){$('bs').textContent="Pas d'internet : je réessaie, envoie aussi le SMS";resend=attempt;resendT=setInterval(attempt,20000);needSms()}
+}
+function delivered(){
+  resend=null;clearInterval(resendT);if(au.on&&au.topic)waitAck();
   sent=true;if(sure()){$('bs').textContent='Alerte envoyée automatiquement';toast('Alerte envoyée');say('Alerte envoyée à ton proche.')}
   else{$('bs').textContent=sos.n?'Réception non vérifiée : envoie aussi le SMS':'Réception non vérifiée : appelle un proche ou le 112';needSms()}
   let n=0;clearInterval(trackT);trackT=setInterval(()=>{if(++n>10)clearInterval(trackT);else autoSend('Nouvelle position.','Suivi Sentinelle')},60000);
 }
 function allClear(){const was=ringing&&ringType===0;ringing=false;if(was)fbShow();
-  cancelSos();clearInterval(trackT);
+  cancelSos();clearInterval(trackT);stopFollow();
+  if(escalated){escalated=false;fetch('https://ntfy.sh/',{method:'POST',body:JSON.stringify({topic:au.topic2,title:'✅ Sentinelle',message:'Fausse alerte, tout va bien.'})}).catch(()=>{})}
   if(sent){sent=false;autoSend('Fausse alerte, tout va bien.','✅ Sentinelle')}
 }
-$('auto').checked=au.on;$('vu').checked=!!au.vu;$('hbsw').checked=au.hb;$('topic').value=au.topic;$('tgt').value=au.tt;$('tgc').value=au.tc;
-const saveAu=()=>{au={vu:$('vu').checked,on:$('auto').checked,hb:$('hbsw').checked,topic:$('topic').value.trim(),tt:$('tgt').value.trim(),tc:$('tgc').value.trim()};sv('auto',au)};
-['auto','topic','tgt','tgc'].forEach(i=>$(i).oninput=saveAu);$('auto').onchange=saveAu;$('vu').onchange=saveAu;$('topic').addEventListener('input',()=>{$('vu').checked=false;saveAu()});$('hbsw').onchange=saveAu;
+$('auto').checked=au.on;$('vu').checked=!!au.vu;$('hbsw').checked=au.hb;$('topic').value=au.topic;$('topic2').value=au.topic2||'';$('tgt').value=au.tt;$('tgc').value=au.tc;
+const saveAu=()=>{au={vu:$('vu').checked,on:$('auto').checked,hb:$('hbsw').checked,topic:$('topic').value.trim(),topic2:$('topic2').value.trim(),tt:$('tgt').value.trim(),tc:$('tgc').value.trim()};sv('auto',au)};
+['auto','topic','topic2','tgt','tgc'].forEach(i=>$(i).oninput=saveAu);$('auto').onchange=saveAu;$('vu').onchange=saveAu;$('topic').addEventListener('input',()=>{$('vu').checked=false;saveAu()});$('hbsw').onchange=saveAu;
 $('bgen').onclick=()=>{$('topic').value='sentinelle-'+Math.random().toString(36).slice(2,10);$('vu').checked=false;saveAu();toast('Nouveau code : donne-le à ton proche')};
 $('bmsg').onclick=async()=>{
   if(!hasAuto())return toast('Active l\'envoi et entre un code');gps();
